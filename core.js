@@ -298,6 +298,14 @@ export function mergeStates(a, b) {
       const x = ea[id], y = eb[id];
       out.cme.entries[id] = !x ? y : !y ? x : (y.updatedAt || 0) > (x.updatedAt || 0) ? y : x;
     }
+    // CME expenses: newest change wins per expense; allotments newest-wins per year
+    const pick = (x, y) => (!x ? y : !y ? x : (y.updatedAt || 0) > (x.updatedAt || 0) ? y : x);
+    const xa = a.cme?.exp || {}, xb = b.cme?.exp || {};
+    out.cme.exp = {};
+    for (const id of new Set([...Object.keys(xa), ...Object.keys(xb)])) out.cme.exp[id] = pick(xa[id], xb[id]);
+    const ba = a.cme?.budget || {}, bb = b.cme?.budget || {};
+    out.cme.budget = {};
+    for (const y of new Set([...Object.keys(ba), ...Object.keys(bb)])) out.cme.budget[y] = pick(ba[y], bb[y]);
   }
   return out;
 }

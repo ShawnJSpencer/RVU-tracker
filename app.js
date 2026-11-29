@@ -194,7 +194,7 @@ function render() {
   }
   if (ui.page === "inbox" && !inboxOn()) ui.page = "calendar";
   $$('[data-go="inbox"]').forEach((b) => (b.hidden = !inboxOn()));
-  updateInboxBadge();
+  updateInboxBadge(); updateCmeBadge();
   renderDaybar();
   const main = $("#main");
   const keepScroll = main.querySelector(".tl-scroll")?.scrollTop;
@@ -236,6 +236,7 @@ function renderDaybar() {
   const open = allOpenNotes(); updateOpenBadge(open);
   let html = `
     <button class="stat open-all ${open.n ? "" : "done"}" ${open.oldest ? `data-openjump="${open.oldest}"` : ""} title="${open.n ? "Notes still to write, all days — tap to go to the oldest" : "No notes left to write"}"><b>📝 ${open.n}</b><small>${open.n ? "to do, all days" : "all caught up ✓"}</small></button>
+    ${(() => { const p = cxPending(); return p.n ? `<button class="stat cx-stat-chip ${p.overdue ? "hot" : ""}" data-cxjump="1" title="CME expenses to submit"><b>🧾 ${p.n}</b><small>${p.overdue ? `${p.overdue} overdue` : "to submit"}</small></button>` : ""; })()}
     <div class="stat ${allDone ? "done" : ""} ${overdue ? "hot" : ""}"><b>${billed}/${seen}</b><small>notes${allDone ? " ✓" : ""}</small></div>
     ${overdue ? `<div class="stat hot"><b>${overdue}</b><small>waiting</small></div>` : ""}
     <div class="stat"><b>${r2(rvu)}</b><small>RVU</small></div>
@@ -1179,6 +1180,7 @@ function renderCme() {
   };
   return `<div class="page">
   <div class="card cme-head">
+    <div class="cx-alert-slot">${cxAlertHtml()}</div>
     <div><h3 style="margin:0">🎓 ${yr} CME</h3><div class="muted">About 30 a year keeps you on pace for ABPN's 90 per block.</div></div>
     <button class="btn primary" data-cmeadd="1">+ Add CME</button>
     ${cmeBar(`This year`, year.all, 30, { note: year.cat1 < year.all ? `${fmtCr(year.cat1)} of these are Category 1` : "" })}
@@ -1210,7 +1212,8 @@ function renderCme() {
       <label>ABPN certifications <select id="cmeCerts"><option value="1" ${cfg.certs == 1 ? "selected" : ""}>1 (child &amp; adolescent only)</option><option value="2" ${cfg.certs == 2 ? "selected" : ""}>2 (general + child &amp; adolescent)</option></select></label>
     </div>
     <p class="help">Your block years are on your ABPN Physician Folio. Requirements as of Nov 2026 — ABPN continuing certification, Utah DOPL (R156-68-304), and the DEA MATE Act.</p>
-  </div></div>`;
+  </div>
+  ${renderCxCard()}</div>`;
 }
 function openCmeSheet(id) {
   const e = id ? { ...cmeStore().entries[id] } : { id: uid(todayStr()).replace("~", "~cme"), date: todayStr(), cat: 1, credits: "", tags: [] };
@@ -1262,6 +1265,166 @@ function openOneTimeSheet(key) {
     cmeCfgSet({ oneTime: { ...cmeCfg().oneTime, [key]: rec } }); closeSheet(); render();
     if (rec.done) FX.celebrateNote(innerWidth / 2, innerHeight / 2);
   };
+}
+
+/* ---------------------------------------------------------------- CME expenses */
+// state.cme.exp[id] = { id, date, desc, location, cat, amount, submitted, submittedOn, updatedAt, deleted? }
+// state.cme.budget[year] = { amount, updatedAt }. Expenses must be submitted within 7 days of purchase.
+const CX_CATS = [
+  ["conf", "🎤 Conference registration"],
+  ["course", "💻 Course / online CME"],
+  ["travel", "✈️ Travel (air, car, mileage)"],
+  ["lodging", "🏨 Lodging"],
+  ["meals", "🍽️ Meals"],
+  ["books", "📚 Books"],
+  ["journals", "📰 Journals / subscriptions"],
+  ["apps", "📱 Apps / references (UpToDate…)"],
+  ["board", "🎓 Board / MOC fees (ABPN)"],
+  ["license", "🪪 License / DEA fees"],
+  ["member", "🤝 Memberships (AACAP, APA…)"],
+  ["equip", "🖥️ Equipment / supplies"],
+  ["other", "📦 Other"],
+];
+const CX_SUBMIT_DAYS = 7;
+let cxYear = new Date().getFullYear(); // resets to the current year each time the app opens
+const cxExp = () => (cmeStore().exp ||= {});
+const cxBudgets = () => (cmeStore().budget ||= {});
+const cxReal = (x) => x && !x.deleted && (Number(x.amount) > 0 || (x.desc || "").trim() || (x.location || "").trim());
+const cxList = (y) => Object.values(cxExp()).filter((x) => x && !x.deleted && (y == null || (x.date || "").slice(0, 4) === String(y)))
+  .sort((a, b) => (a.date || "9999").localeCompare(b.date || "9999") || (a.createdAt || 0) - (b.createdAt || 0));
+const cxDue = (x) => C.addDays(x.date || todayStr(), CX_SUBMIT_DAYS);
+const cxDaysLeft = (x, today = todayStr()) => Math.round((new Date(cxDue(x) + "T12:00") - new Date(today + "T12:00")) / 864e5);
+function cxPending() {
+  const list = Object.values(cxExp()).filter((x) => cxReal(x) && !x.submitted);
+  const overdue = list.filter((x) => cxDaysLeft(x) < 0).length, soon = list.filter((x) => { const d = cxDaysLeft(x); return d >= 0 && d <= 2; }).length;
+  const oldest = list.sort((a, b) => (a.date || "").localeCompare(b.date || ""))[0];
+  return { n: list.length, overdue, soon, oldest };
+}
+function cxPut(x) { cxExp()[x.id] = { ...x, updatedAt: Date.now() }; changed(); }
+const usd = (n) => (Number(n) || 0).toLocaleString("en-US", { style: "currency", currency: "USD" });
+function cxStatus(x) {
+  if (x.submitted) return { cls: "ok", txt: `✓ Submitted${x.submittedOn ? ` ${C.fmtUsDate(x.submittedOn).slice(0, 5)}` : ""}` };
+  if (!cxReal(x)) return { cls: "", txt: "" };
+  const d = cxDaysLeft(x);
+  if (d < 0) return { cls: "late", txt: `⚠️ ${-d} day${d === -1 ? "" : "s"} overdue` };
+  if (d === 0) return { cls: "soon", txt: "⏰ Submit today" };
+  if (d <= 2) return { cls: "soon", txt: `⏰ ${d} day${d === 1 ? "" : "s"} left` };
+  return { cls: "wait", txt: `Submit by ${C.fmtUsDate(cxDue(x)).slice(0, 5)}` };
+}
+function cxRow(x) {
+  const st = cxStatus(x);
+  return `<div class="cx-row ${x.submitted ? "done" : st.cls}" data-cxid="${esc(x.id)}">
+    <label class="cx-sub" title="Submitted for reimbursement"><input type="checkbox" data-cxf="submitted" ${x.submitted ? "checked" : ""}><span>Submitted</span></label>
+    <input class="cx-date" type="date" data-cxf="date" value="${esc(x.date || "")}" aria-label="Date">
+    <input class="cx-desc" data-cxf="desc" value="${esc(x.desc || "")}" placeholder="What was it?" aria-label="Description">
+    <input class="cx-loc" data-cxf="location" value="${esc(x.location || "")}" placeholder="Where / vendor" aria-label="Location">
+    <select class="cx-cat" data-cxf="cat" aria-label="Category">${CX_CATS.map(([k, n]) => `<option value="${k}" ${(x.cat || "conf") === k ? "selected" : ""}>${n}</option>`).join("")}</select>
+    <label class="cx-amt"><span>$</span><input type="number" inputmode="decimal" step="0.01" min="0" data-cxf="amount" value="${x.amount === "" || x.amount == null ? "" : Number(x.amount).toFixed(2)}" placeholder="0.00" aria-label="Amount"></label>
+    <span class="cx-stat ${st.cls}">${st.txt}</span>
+    <button class="cx-del" data-cxdel="${esc(x.id)}" aria-label="Delete expense" title="Delete">✕</button>
+  </div>`;
+}
+function cxSummaryHtml() {
+  const y = String(cxYear), list = cxList(y).filter(cxReal);
+  const spent = list.reduce((t, x) => t + (Number(x.amount) || 0), 0);
+  const unsent = list.filter((x) => !x.submitted).reduce((t, x) => t + (Number(x.amount) || 0), 0);
+  const b = cxBudgets()[y], allot = b && b.amount !== "" && b.amount != null ? Number(b.amount) : null;
+  const left = allot == null ? null : allot - spent, pct = allot ? Math.min(100, (spent / allot) * 100) : 0;
+  const byCat = CX_CATS.map(([k, n]) => [n, list.filter((x) => (x.cat || "conf") === k).reduce((t, x) => t + (Number(x.amount) || 0), 0)]).filter((c) => c[1] > 0).sort((a, b) => b[1] - a[1]);
+  return `<div class="cx-money">
+      <div class="cx-box"><small>Spent</small><b>${usd(spent)}</b></div>
+      <div class="cx-box ${left == null ? "" : left < 0 ? "neg" : "pos"}"><small>Left for ${y}</small><b>${left == null ? "—" : usd(left)}</b></div>
+      <div class="cx-box ${unsent ? "warn" : ""}"><small>Not submitted</small><b>${usd(unsent)}</b></div>
+    </div>
+    ${allot ? `<div class="cme-req ${left < 0 ? "over" : ""}"><div class="cme-track"><span style="width:${pct}%"></span></div><div class="cme-note">${Math.round((spent / allot) * 100)}% of ${usd(allot)} used${left < 0 ? ` — ${usd(-left)} over` : ""}</div></div>`
+      : `<p class="help" style="margin:8px 0 0">Enter your ${y} allotment to see what's left.</p>`}
+    ${byCat.length ? `<div class="cx-cats">${byCat.map(([n, v]) => `<span class="cme-tag">${n.replace(/ \(.*\)/, "")} <b>${usd(v)}</b></span>`).join("")}</div>` : ""}`;
+}
+function cxAlertHtml() {
+  const p = cxPending(); if (!p.n) return "";
+  return `<button class="cx-alert ${p.overdue ? "late" : p.soon ? "soon" : ""}" data-cxjump="1"><i>🧾</i><em><b>${p.n} CME expense${p.n === 1 ? "" : "s"} to submit</b>${p.overdue ? ` · ${p.overdue} overdue` : p.soon ? ` · ${p.soon} due soon` : ""}</em><span>View ›</span></button>`;
+}
+function renderCxCard() {
+  const y = cxYear, years = new Set([new Date().getFullYear() - 1, new Date().getFullYear(), new Date().getFullYear() + 1, y]);
+  Object.values(cxExp()).forEach((x) => { if (x && !x.deleted && x.date) years.add(Number(x.date.slice(0, 4))); });
+  const b = cxBudgets()[String(y)], rows = cxList(y);
+  const otherYrs = cxPending().n - rows.filter((x) => cxReal(x) && !x.submitted).length;
+  return `<div class="card cx-card" id="cxCard">
+    <h3 style="margin-top:0">🧾 CME expenses <span class="muted">submit within ${CX_SUBMIT_DAYS} days of purchase</span></h3>
+    <div class="cx-top">
+      <label>Year<select id="cxYear">${[...years].sort().map((v) => `<option ${v === y ? "selected" : ""}>${v}</option>`).join("")}</select></label>
+      <label>CME money allotted<span class="cx-amt"><span>$</span><input id="cxBudget" type="number" inputmode="decimal" step="0.01" min="0" value="${b && b.amount != null ? esc(String(b.amount)) : ""}" placeholder="0.00"></span></label>
+    </div>
+    <div id="cxSummary">${cxSummaryHtml()}</div>
+    ${otherYrs > 0 ? `<p class="cx-other">🧾 ${otherYrs} unsubmitted expense${otherYrs === 1 ? " is" : "s are"} in another year — pick it above.</p>` : ""}
+    <div class="cx-sheet">
+      <div class="cx-row cx-headrow"><span>Sent</span><span>Date</span><span>Description</span><span>Location / vendor</span><span>Category</span><span>Amount</span><span>Status</span><span></span></div>
+      ${rows.map(cxRow).join("") || `<p class="muted cx-empty">No ${y} expenses yet.</p>`}
+    </div>
+    <button class="btn primary" data-cxadd="1" style="margin-top:10px">+ Add expense</button>
+  </div>`;
+}
+function updateCmeBadge() {
+  const b = $("#cmeBadge"); if (!b) return;
+  const p = cxPending(); b.hidden = !p.n; b.textContent = p.n > 99 ? "99+" : String(p.n);
+  b.classList.toggle("amber", !p.overdue);
+}
+// Refresh the totals and that row's status in place, so typing / tabbing between cells never loses focus
+function cxRefresh(row) {
+  const s = $("#cxSummary"); if (s) s.innerHTML = cxSummaryHtml();
+  if (row) {
+    const x = cxExp()[row.dataset.cxid]; if (!x) return;
+    const st = cxStatus(x);
+    row.className = `cx-row ${x.submitted ? "done" : st.cls}`;
+    const el = row.querySelector(".cx-stat"); el.className = `cx-stat ${st.cls}`; el.textContent = st.txt;
+  }
+  const a = $(".cme-head .cx-alert-slot"); if (a) a.innerHTML = cxAlertHtml();
+  updateCmeBadge();
+  if (ui.page === "calendar") renderDaybar();
+}
+function cxAdd() {
+  const today = todayStr(), d = String(cxYear) === today.slice(0, 4) ? today : `${cxYear}-01-01`;
+  const last = cxList().filter(cxReal).sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0))[0];
+  const x = { id: uid(d).replace("~", "~cx"), date: d, desc: "", location: "", cat: last?.cat || "conf", amount: "", submitted: false, createdAt: Date.now() };
+  cxPut(x); cmeRerender();
+  const row = $(`.cx-row[data-cxid="${CSS.escape(x.id)}"]`);
+  if (row) { row.scrollIntoView({ block: "center", behavior: "smooth" }); row.querySelector(".cx-desc")?.focus({ preventScroll: true }); }
+}
+function cxOnInput(e) {
+  const f = e.target.dataset.cxf, row = e.target.closest(".cx-row"); if (!f || !row) return false;
+  const x = { ...cxExp()[row.dataset.cxid] }; if (!x.id) return true;
+  if (f === "submitted") {
+    x.submitted = e.target.checked; x.submittedOn = x.submitted ? todayStr() : "";
+    cxPut(x); cxRefresh(row);
+    if (x.submitted) { const r = e.target.getBoundingClientRect(); FX.celebrateNote(r.left + r.width / 2, r.top); toast(cxPending().n ? `Submitted ✓ · ${cxPending().n} left to submit` : "All CME expenses submitted 🎉"); }
+    return true;
+  }
+  x[f] = f === "amount" ? (e.target.value === "" ? "" : Math.round(Number(e.target.value) * 100) / 100) : e.target.value;
+  if (f === "date" && !x.date) x.date = todayStr();
+  if (f === "amount" && x.amount !== "") e.target.value = Number(x.amount).toFixed(2);
+  cxPut(x); cxRefresh(row);
+  return true;
+}
+function cmeRerender() {
+  const sc = $("#main .page")?.scrollTop; render();
+  if (sc != null) { const p = $("#main .page"); if (p) p.scrollTop = sc; }
+}
+function cxJump() {
+  const p = cxPending();
+  if (p.oldest) cxYear = Number((p.oldest.date || todayStr()).slice(0, 4));
+  ui.page = "cme"; persistUi(); render();
+  const target = p.oldest ? $(`.cx-row[data-cxid="${CSS.escape(p.oldest.id)}"]`) : $("#cxCard");
+  (target || $("#cxCard"))?.scrollIntoView({ block: "center" });
+  if (target) { target.classList.add("flash"); setTimeout(() => target.classList.remove("flash"), 1600); }
+}
+// once a day, a gentle nudge when something is due today or already late
+function cxDailyNudge() {
+  const p = cxPending(), key = "rvu.cxNudge", today = todayStr();
+  const dueToday = Object.values(cxExp()).filter((x) => cxReal(x) && !x.submitted && cxDaysLeft(x) === 0).length;
+  if (!p.overdue && !dueToday) return;
+  if (localStorage.getItem(key) === today) return;
+  try { localStorage.setItem(key, today); } catch { /* private mode */ }
+  setTimeout(() => toast(p.overdue ? `🧾 ${p.overdue} CME expense${p.overdue === 1 ? " is" : "s are"} past the 7-day submit window` : `🧾 Submit your CME expense today`, 4000), 1200);
 }
 
 /* ================================================================ ambient warnings */
@@ -2268,6 +2431,9 @@ document.addEventListener("click", (e) => {
   if (t.closest("[data-ibadd]")) { openIbAdd(); return; }
   if (t.closest("[data-ibimport]")) { openImporter(); return; }
   if (t.closest("[data-cmeadd]")) { openCmeSheet(); return; }
+  if (t.closest("[data-cxadd]")) { cxAdd(); return; }
+  const cxd = t.closest("[data-cxdel]"); if (cxd) { const x = cxExp()[cxd.dataset.cxdel]; if (x && (!cxReal(x) || confirm(`Delete this expense${x.desc ? ` (${x.desc})` : ""}?`))) { cxPut({ ...x, deleted: true }); cmeRerender(); } return; }
+  if (t.closest("[data-cxjump]")) { cxJump(); return; }
   const ce = t.closest("[data-cmeedit]"); if (ce) { openCmeSheet(ce.dataset.cmeedit); return; }
   const otm = t.closest("[data-onetime]"); if (otm) { openOneTimeSheet(otm.dataset.onetime); return; }
   const rg = t.closest("[data-rgroup]"); if (rg) { rep.group = rg.dataset.rgroup; if ((rep.group === "day" || rep.group === "week") && rep.year === "all") rep.year = String(new Date().getFullYear()); render(); return; }
@@ -2290,6 +2456,9 @@ document.addEventListener("change", (e) => {
   if (e.target.id === "rYear") { rep.year = e.target.value; render(); return; }
   if (e.target.id === "cmeBlock") { cmeCfgSet({ blockStart: Number(e.target.value) }); render(); return; }
   if (e.target.id === "cmeCerts") { cmeCfgSet({ certs: Number(e.target.value) }); render(); return; }
+  if (e.target.id === "cxYear") { cxYear = Number(e.target.value); cmeRerender(); return; }
+  if (e.target.id === "cxBudget") { const v = e.target.value; cxBudgets()[String(cxYear)] = { amount: v === "" ? null : Math.round(Number(v) * 100) / 100, updatedAt: Date.now() }; changed(); cxRefresh(); return; }
+  if (e.target.closest?.(".cx-row") && cxOnInput(e)) return;
   if (ui.page === "settings") onSettingsChange(e);
 });
 // hold a counter to subtract one
@@ -2395,6 +2564,7 @@ if (!state.inbox) { // carry today's old tallies into the new Inbox
 freezePast(); persist();
 render();
 pomoUi();
+cxDailyNudge();
 syncNow();
 if ("serviceWorker" in navigator && location.protocol === "https:") navigator.serviceWorker.register("sw.js").catch(() => {});
 window.__rvu = { state: () => state, hist: () => hist, C, FX, damage: setDamage, wrapUp: wrapUpTick }; // handy for debugging
