@@ -1313,8 +1313,9 @@ function cxStatus(x) {
 }
 function cxRow(x) {
   const st = cxStatus(x);
-  return `<div class="cx-row ${x.submitted ? "done" : st.cls}" data-cxid="${esc(x.id)}">
+  return `<div class="cx-row ${x.submitted ? "done" : st.cls} ${x.nonCme ? "nc" : ""}" data-cxid="${esc(x.id)}">
     <label class="cx-sub" title="Submitted for reimbursement"><input type="checkbox" data-cxf="submitted" ${x.submitted ? "checked" : ""}><span>Submitted</span></label>
+    <label class="cx-nc" title="Non-CME: paid by the hospital, not taken out of your CME money"><input type="checkbox" data-cxf="nonCme" ${x.nonCme ? "checked" : ""}><span>Non-CME</span></label>
     <input class="cx-date" type="date" data-cxf="date" value="${esc(x.date || "")}" aria-label="Date">
     <input class="cx-desc" data-cxf="desc" value="${esc(x.desc || "")}" placeholder="What was it?" aria-label="Description">
     <input class="cx-loc" data-cxf="location" value="${esc(x.location || "")}" placeholder="Where / vendor" aria-label="Location">
@@ -1326,19 +1327,20 @@ function cxRow(x) {
 }
 function cxSummaryHtml() {
   const y = String(cxYear), list = cxList(y).filter(cxReal);
-  const spent = list.reduce((t, x) => t + (Number(x.amount) || 0), 0);
+  const amt = (x) => Number(x.amount) || 0, cme = list.filter((x) => !x.nonCme);
+  const spent = cme.reduce((t, x) => t + amt(x), 0), nonCme = list.filter((x) => x.nonCme).reduce((t, x) => t + amt(x), 0);
   const unsent = list.filter((x) => !x.submitted).reduce((t, x) => t + (Number(x.amount) || 0), 0);
   const b = cxBudgets()[y], allot = b && b.amount !== "" && b.amount != null ? Number(b.amount) : null;
   const left = allot == null ? null : allot - spent, pct = allot ? Math.min(100, (spent / allot) * 100) : 0;
-  const byCat = CX_CATS.map(([k, n]) => [n, list.filter((x) => (x.cat || "conf") === k).reduce((t, x) => t + (Number(x.amount) || 0), 0)]).filter((c) => c[1] > 0).sort((a, b) => b[1] - a[1]);
+  const byCat = CX_CATS.map(([k, n]) => [n, cme.filter((x) => (x.cat || "conf") === k).reduce((t, x) => t + (Number(x.amount) || 0), 0)]).filter((c) => c[1] > 0).sort((a, b) => b[1] - a[1]);
   return `<div class="cx-money">
-      <div class="cx-box"><small>Spent</small><b>${usd(spent)}</b></div>
+      <div class="cx-box"><small>CME spent</small><b>${usd(spent)}</b></div>
       <div class="cx-box ${left == null ? "" : left < 0 ? "neg" : "pos"}"><small>Left for ${y}</small><b>${left == null ? "—" : usd(left)}</b></div>
       <div class="cx-box ${unsent ? "warn" : ""}"><small>Not submitted</small><b>${usd(unsent)}</b></div>
     </div>
     ${allot ? `<div class="cme-req ${left < 0 ? "over" : ""}"><div class="cme-track"><span style="width:${pct}%"></span></div><div class="cme-note">${Math.round((spent / allot) * 100)}% of ${usd(allot)} used${left < 0 ? ` — ${usd(-left)} over` : ""}</div></div>`
       : `<p class="help" style="margin:8px 0 0">Enter your ${y} allotment to see what's left.</p>`}
-    ${byCat.length ? `<div class="cx-cats">${byCat.map(([n, v]) => `<span class="cme-tag">${n.replace(/ \(.*\)/, "")} <b>${usd(v)}</b></span>`).join("")}</div>` : ""}`;
+    ${byCat.length || nonCme ? `<div class="cx-cats">${byCat.map(([n, v]) => `<span class="cme-tag">${n.replace(/ \(.*\)/, "")} <b>${usd(v)}</b></span>`).join("")}${nonCme ? `<span class="cme-tag cx-nc-tag">🏥 Non-CME (hospital pays) <b>${usd(nonCme)}</b></span>` : ""}</div>` : ""}`;
 }
 function cxAlertHtml() {
   const p = cxPending(); if (!p.n) return "";
@@ -1351,6 +1353,7 @@ function renderCxCard() {
   const otherYrs = cxPending().n - rows.filter((x) => cxReal(x) && !x.submitted).length;
   return `<div class="card cx-card" id="cxCard">
     <h3 style="margin-top:0">🧾 CME expenses <span class="muted">submit within ${CX_SUBMIT_DAYS} days of purchase</span></h3>
+    <p class="help" style="margin:-4px 0 10px">Check <b>Non-CME</b> for things the hospital pays outside your CME money (like memberships) — they still need submitting, but aren't subtracted from your allotment.</p>
     <div class="cx-top">
       <label>Year<select id="cxYear">${[...years].sort().map((v) => `<option ${v === y ? "selected" : ""}>${v}</option>`).join("")}</select></label>
       <label>CME money allotted<span class="cx-amt"><span>$</span><input id="cxBudget" type="number" inputmode="decimal" step="0.01" min="0" value="${b && b.amount != null ? esc(String(b.amount)) : ""}" placeholder="0.00"></span></label>
@@ -1358,7 +1361,7 @@ function renderCxCard() {
     <div id="cxSummary">${cxSummaryHtml()}</div>
     ${otherYrs > 0 ? `<p class="cx-other">🧾 ${otherYrs} unsubmitted expense${otherYrs === 1 ? " is" : "s are"} in another year — pick it above.</p>` : ""}
     <div class="cx-sheet">
-      <div class="cx-row cx-headrow"><span>Sent</span><span>Date</span><span>Description</span><span>Location / vendor</span><span>Category</span><span>Amount</span><span>Status</span><span></span></div>
+      <div class="cx-row cx-headrow"><span>Sent</span><span>Non-CME</span><span>Date</span><span>Description</span><span>Location / vendor</span><span>Category</span><span>Amount</span><span>Status</span><span></span></div>
       ${rows.map(cxRow).join("") || `<p class="muted cx-empty">No ${y} expenses yet.</p>`}
     </div>
     <button class="btn primary" data-cxadd="1" style="margin-top:10px">+ Add expense</button>
@@ -1375,7 +1378,7 @@ function cxRefresh(row) {
   if (row) {
     const x = cxExp()[row.dataset.cxid]; if (!x) return;
     const st = cxStatus(x);
-    row.className = `cx-row ${x.submitted ? "done" : st.cls}`;
+    row.className = `cx-row ${x.submitted ? "done" : st.cls} ${x.nonCme ? "nc" : ""}`;
     const el = row.querySelector(".cx-stat"); el.className = `cx-stat ${st.cls}`; el.textContent = st.txt;
   }
   const a = $(".cme-head .cx-alert-slot"); if (a) a.innerHTML = cxAlertHtml();
@@ -1393,6 +1396,7 @@ function cxAdd() {
 function cxOnInput(e) {
   const f = e.target.dataset.cxf, row = e.target.closest(".cx-row"); if (!f || !row) return false;
   const x = { ...cxExp()[row.dataset.cxid] }; if (!x.id) return true;
+  if (f === "nonCme") { x.nonCme = e.target.checked; cxPut(x); cxRefresh(row); toast(x.nonCme ? "Non-CME — not taken out of your CME money" : "Counts toward your CME money"); return true; }
   if (f === "submitted") {
     x.submitted = e.target.checked; x.submittedOn = x.submitted ? todayStr() : "";
     cxPut(x); cxRefresh(row);

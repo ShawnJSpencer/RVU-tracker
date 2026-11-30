@@ -20,7 +20,7 @@ const OUT = process.argv[2] || '/tmp';
   ok(await p.locator('#cxYear').inputValue() === '2026', 'year defaults to 2026');
   await p.fill('#cxBudget', '3000'); await p.locator('#cxBudget').blur();
   // three expenses: one old & unsubmitted (overdue), one recent, one submitted
-  for (const [date, desc, loc, cat, amt] of [['2026-11-10', 'AACAP registration', 'Online', 'conf', '850'], ['2026-11-27', 'Stahl book', 'Amazon', 'books', '120.5'], ['2026-11-28', 'Flight to AACAP', 'Delta', 'travel', '412.30']]) {
+  for (const [date, desc, loc, cat, amt] of [['2026-11-10', 'AACAP registration', 'Online', 'conf', '850'], ['2026-11-27', 'Stahl book', 'Amazon', 'books', '120.5'], ['2026-11-28', 'Flight to AACAP', 'Delta', 'travel', '412.30'], ['2026-11-29', 'AACAP membership', 'AACAP', 'member', '500']]) {
     await p.click('[data-cxadd]'); await p.waitForTimeout(200);
     const row = p.locator('.cx-row[data-cxid]').last();
     await row.locator('[data-cxf=date]').fill(date);
@@ -29,15 +29,17 @@ const OUT = process.argv[2] || '/tmp';
     await row.locator('[data-cxf=cat]').selectOption(cat);
     await row.locator('[data-cxf=amount]').fill(amt); await row.locator('[data-cxf=amount]').blur();
   }
+  await p.locator('.cx-row[data-cxid]').nth(3).locator('[data-cxf=nonCme]').check(); await p.waitForTimeout(200);
   const sumTxt = await p.locator('#cxSummary').innerText();
+  ok(sumTxt.includes('$500.00') && sumTxt.includes('$1,882.80'), 'non-CME excluded from spent, still unsubmitted');
   ok(sumTxt.includes('$1,382.80'), 'spent total ' + sumTxt.split('\n').slice(0, 2).join(' '));
   ok(sumTxt.includes('$1,617.20'), 'left computed');
-  ok(await p.locator('#cmeBadge').innerText() === '3', 'tab badge 3');
+  ok(await p.locator('#cmeBadge').innerText() === '4', 'tab badge 4');
   ok(await p.locator('.cx-row.late').count() === 1, 'one overdue row');
   // submit the flight
   await p.locator('.cx-row[data-cxid]').nth(2).locator('[data-cxf=submitted]').check(); await p.waitForTimeout(300);
-  ok(await p.locator('#cmeBadge').innerText() === '2', 'badge drops to 2');
-  ok((await p.locator('.cx-alert').innerText()).includes('2 CME expenses'), 'head alert');
+  ok(await p.locator('#cmeBadge').innerText() === '3', 'badge drops to 3');
+  ok((await p.locator('.cx-alert').innerText()).includes('3 CME expenses'), 'head alert');
   await p.screenshot({ path: OUT + '/cx-desktop.png', fullPage: false });
   await p.locator('#cxCard').screenshot({ path: OUT + '/cx-card-desktop.png' });
   // persistence + calendar chip
@@ -45,11 +47,11 @@ const OUT = process.argv[2] || '/tmp';
   await p.click('[data-go="calendar"]'); await p.waitForTimeout(300);
   ok(await p.locator('.cx-stat-chip').count() === 1, 'calendar chip shown');
   await p.click('.cx-stat-chip'); await p.waitForTimeout(400);
-  ok(await p.locator('.cx-row[data-cxid]').count() === 3, 'rows persisted after reload');
+  ok(await p.locator('.cx-row[data-cxid]').count() === 4, 'rows persisted after reload');
   // year switch
   await p.selectOption('#cxYear', '2025'); await p.waitForTimeout(200);
   ok((await p.locator('.cx-empty').count()) === 1, '2025 empty');
-  ok((await p.locator('.cx-other').innerText()).includes('2 unsubmitted'), 'other-year hint');
+  ok((await p.locator('.cx-other').innerText()).includes('3 unsubmitted'), 'other-year hint');
   // merge
   const merged = await p.evaluate(() => {
     const C = window.__rvu.C, s = window.__rvu.state(), a = structuredClone(s), bb = structuredClone(s);
