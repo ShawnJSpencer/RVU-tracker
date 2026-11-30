@@ -40,6 +40,23 @@ const OUT = process.argv[2] || '/tmp';
   await p.locator('.cx-row[data-cxid]').nth(2).locator('[data-cxf=submitted]').check(); await p.waitForTimeout(300);
   ok(await p.locator('#cmeBadge').innerText() === '3', 'badge drops to 3');
   ok((await p.locator('.cx-alert').innerText()).includes('3 CME expenses'), 'head alert');
+  // expected expenses (planner) on 2026: left now 1617.20; plan 400 CME + 200 non-CME
+  for (const [desc, amt, nc] of [['APA annual meeting', '400', false], ['APA dues', '200', true]]) {
+    await p.click('[data-pxadd]'); await p.waitForTimeout(200);
+    const r = p.locator('.cx-row[data-pxid]').last();
+    await r.locator('[data-pxf=desc]').fill(desc);
+    await r.locator('[data-pxf=amount]').fill(amt); await r.locator('[data-pxf=amount]').blur();
+    if (nc) await r.locator('[data-pxf=nonCme]').check();
+  }
+  await p.waitForTimeout(200);
+  const pt = await p.locator('#cxPlanSummary').innerText();
+  ok(pt.includes('$1,617.20') && pt.includes('$400.00') && pt.includes('$1,217.20') && pt.includes('$200.00'), 'plan summary: ' + pt.replace(/\n/g, ' '));
+  await p.locator('#cxPlanCard').screenshot({ path: OUT + '/plan-desktop.png' });
+  await p.locator('[data-pxbought]').first().click(); await p.waitForTimeout(400);
+  ok(await p.locator('.cx-row[data-pxid]').count() === 1, 'bought plan removed');
+  ok((await p.locator('#cxSummary').innerText()).includes('$1,782.80'), 'bought plan now in expenses');
+  ok((await p.locator('#cxPlanSummary').innerText()).includes('$1,217.20'), 'expected left unchanged after buying');
+  await p.locator('.cx-row[data-cxid]').last().locator('[data-cxf=submitted]').check(); await p.waitForTimeout(200);
   await p.screenshot({ path: OUT + '/cx-desktop.png', fullPage: false });
   await p.locator('#cxCard').screenshot({ path: OUT + '/cx-card-desktop.png' });
   // persistence + calendar chip
@@ -47,10 +64,10 @@ const OUT = process.argv[2] || '/tmp';
   await p.click('[data-go="calendar"]'); await p.waitForTimeout(300);
   ok(await p.locator('.cx-stat-chip').count() === 1, 'calendar chip shown');
   await p.click('.cx-stat-chip'); await p.waitForTimeout(400);
-  ok(await p.locator('.cx-row[data-cxid]').count() === 4, 'rows persisted after reload');
+  ok(await p.locator('.cx-row[data-cxid]').count() === 5, 'rows persisted after reload');
   // year switch
   await p.selectOption('#cxYear', '2025'); await p.waitForTimeout(200);
-  ok((await p.locator('.cx-empty').count()) === 1, '2025 empty');
+  ok((await p.locator('#cxCard .cx-empty').count()) === 1, '2025 empty');
   ok((await p.locator('.cx-other').innerText()).includes('3 unsubmitted'), 'other-year hint');
   // merge
   const merged = await p.evaluate(() => {
@@ -59,9 +76,9 @@ const OUT = process.argv[2] || '/tmp';
     bb.cme.exp[id] = { ...bb.cme.exp[id], amount: 999, updatedAt: Date.now() + 5000 };
     bb.cme.exp['x~new'] = { id: 'x~new', date: '2026-11-29', amount: 5, updatedAt: 1 };
     const m = C.mergeStates(a, bb);
-    return [m.cme.exp[id].amount, !!m.cme.exp['x~new'], m.cme.budget['2026'].amount];
+    return [m.cme.exp[id].amount, !!m.cme.exp['x~new'], m.cme.budget['2026'].amount, Object.keys(m.cme.plan).length];
   });
-  ok(merged[0] === 999 && merged[1] && merged[2] === 3000, 'merge keeps expenses + budget ' + JSON.stringify(merged));
+  ok(merged[0] === 999 && merged[1] && merged[2] === 3000 && merged[3] === 2, 'merge keeps expenses + budget ' + JSON.stringify(merged));
   // phone layout
   const ls = await p.evaluate(() => JSON.stringify(Object.fromEntries(Object.entries(localStorage))));
   const q = await page({ width: 390, height: 844 }, true);
@@ -72,6 +89,8 @@ const OUT = process.argv[2] || '/tmp';
   await q.screenshot({ path: OUT + '/cx-phone-top.png' });
   await q.locator('#cxCard').scrollIntoViewIfNeeded();
   await q.locator('#cxCard').screenshot({ path: OUT + '/cx-card-phone.png' });
+  await q.locator('#cxPlanCard').scrollIntoViewIfNeeded();
+  await q.locator('#cxPlanCard').screenshot({ path: OUT + '/plan-phone.png' });
   ok(errors.length === 0, 'no page errors ' + errors.join(' | '));
   await b.close();
 })();

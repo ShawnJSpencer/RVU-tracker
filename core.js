@@ -306,6 +306,9 @@ export function mergeStates(a, b) {
     const ba = a.cme?.budget || {}, bb = b.cme?.budget || {};
     out.cme.budget = {};
     for (const y of new Set([...Object.keys(ba), ...Object.keys(bb)])) out.cme.budget[y] = pick(ba[y], bb[y]);
+    const pa = a.cme?.plan || {}, pb = b.cme?.plan || {};
+    out.cme.plan = {};
+    for (const id of new Set([...Object.keys(pa), ...Object.keys(pb)])) out.cme.plan[id] = pick(pa[id], pb[id]);
   }
   return out;
 }

@@ -738,3 +738,16 @@ html.privacy th.money { text-shadow: 0 0 8px var(--ink-soft); }
   .cx-money { gap: 6px; } .cx-box b { font-size: 17px; }
 }
 @media (max-width: 899px) { .cx-stat { justify-content: flex-end; text-align: right; } }
+
+/* expected expenses */
+.cx-plan-row { grid-template-columns: 62px 74px 132px minmax(120px, 1.4fr) minmax(100px, 1fr) 170px 104px 128px 30px; }
+.cx-plan-row .cx-desc, .cx-plan-row .cx-amt input { font-style: italic; }
+.cx-bought { align-self: stretch; display: flex; flex-direction: column; align-items: center; justify-content: center; border: 0; background: none; color: var(--md, #2e7d32); font: 900 18px/1 "Nunito", system-ui, sans-serif; cursor: pointer; }
+.cx-bought span { font-size: 10px; font-weight: 800; margin-top: 2px; }
+.cx-bought:hover { background: rgba(76, 175, 80, .12); }
+#cxPlanCard .cx-row:not(.cx-headrow) { background-image: repeating-linear-gradient(135deg, transparent 0 10px, rgba(0,0,0,.018) 10px 20px); }
+#cxPlanCard .cx-headrow { grid-template-columns: 62px 74px 132px minmax(120px, 1.4fr) minmax(100px, 1fr) 170px 104px 128px 30px; }
+@media (max-width: 899px) {
+  .cx-plan-row { grid-template-columns: 62px 1fr 116px 34px; grid-template-areas: "sub date amt del" "sub desc desc desc" "sub loc cat cat" "sub nc stat stat"; }
+  .cx-bought { grid-area: sub; border-right: 1px solid var(--line); }
+}

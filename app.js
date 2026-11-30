@@ -1213,7 +1213,8 @@ function renderCme() {
     </div>
     <p class="help">Your block years are on your ABPN Physician Folio. Requirements as of Nov 2026 — ABPN continuing certification, Utah DOPL (R156-68-304), and the DEA MATE Act.</p>
   </div>
-  ${renderCxCard()}</div>`;
+  ${renderCxCard()}
+  ${renderCxPlanCard()}</div>`;
 }
 function openCmeSheet(id) {
   const e = id ? { ...cmeStore().entries[id] } : { id: uid(todayStr()).replace("~", "~cme"), date: todayStr(), cat: 1, credits: "", tags: [] };
@@ -1367,6 +1368,90 @@ function renderCxCard() {
     <button class="btn primary" data-cxadd="1" style="margin-top:10px">+ Add expense</button>
   </div>`;
 }
+/* ---------------------------------------------------------------- CME expected expenses (planner) */
+// state.cme.plan[id] = { id, year, date?, desc, cat, amount, nonCme, createdAt, updatedAt, deleted? }
+// Separate from real expenses: "Expected left" = (allotment − CME spent) − planned CME amounts.
+const cxPlans = () => (cmeStore().plan ||= {});
+const cxPlanList = (y) => Object.values(cxPlans()).filter((x) => x && !x.deleted && String(x.year) === String(y))
+  .sort((a, b) => (a.date || "9999").localeCompare(b.date || "9999") || (a.createdAt || 0) - (b.createdAt || 0));
+function cxPlanPut(x) { cxPlans()[x.id] = { ...x, updatedAt: Date.now() }; changed(); }
+function cxYearMoney(y) {
+  const amt = (x) => Number(x.amount) || 0;
+  const spent = cxList(y).filter((x) => cxReal(x) && !x.nonCme).reduce((t, x) => t + amt(x), 0);
+  const b = cxBudgets()[String(y)], allot = b && b.amount !== "" && b.amount != null ? Number(b.amount) : null;
+  const plans = cxPlanList(y), planned = plans.filter((x) => !x.nonCme).reduce((t, x) => t + amt(x), 0);
+  const plannedNc = plans.filter((x) => x.nonCme).reduce((t, x) => t + amt(x), 0);
+  const left = allot == null ? null : allot - spent;
+  return { allot, spent, left, planned, plannedNc, expected: left == null ? null : left - planned };
+}
+function cxPlanRow(x) {
+  return `<div class="cx-row cx-plan-row ${x.nonCme ? "nc" : ""}" data-pxid="${esc(x.id)}">
+    <button class="cx-bought" data-pxbought="${esc(x.id)}" title="I bought it — move it to my expenses">✓<span>Bought</span></button>
+    <label class="cx-nc" title="Non-CME: the hospital pays, not your CME money"><input type="checkbox" data-pxf="nonCme" ${x.nonCme ? "checked" : ""}><span>Non-CME</span></label>
+    <input class="cx-date" type="date" data-pxf="date" value="${esc(x.date || "")}" aria-label="Expected date (optional)">
+    <input class="cx-desc" data-pxf="desc" value="${esc(x.desc || "")}" placeholder="What's coming up?" aria-label="Description">
+    <input class="cx-loc" data-pxf="location" value="${esc(x.location || "")}" placeholder="Where / vendor" aria-label="Location">
+    <select class="cx-cat" data-pxf="cat" aria-label="Category">${CX_CATS.map(([k, n]) => `<option value="${k}" ${(x.cat || "conf") === k ? "selected" : ""}>${n}</option>`).join("")}</select>
+    <label class="cx-amt"><span>$</span><input type="number" inputmode="decimal" step="0.01" min="0" data-pxf="amount" value="${x.amount === "" || x.amount == null ? "" : Number(x.amount).toFixed(2)}" placeholder="0.00" aria-label="Expected amount"></label>
+    <span class="cx-stat">${x.date ? `Expected ${C.fmtUsDate(x.date).slice(0, 5)}` : "Date TBD"}</span>
+    <button class="cx-del" data-pxdel="${esc(x.id)}" aria-label="Delete planned expense" title="Delete">✕</button>
+  </div>`;
+}
+function cxPlanSummaryHtml() {
+  const y = cxYear, m = cxYearMoney(y);
+  return `<div class="cx-money">
+      <div class="cx-box"><small>Left now</small><b>${m.left == null ? "—" : usd(m.left)}</b></div>
+      <div class="cx-box warn"><small>Expected CME</small><b>${usd(m.planned)}</b></div>
+      <div class="cx-box ${m.expected == null ? "" : m.expected < 0 ? "neg" : "pos"}"><small>Expected left</small><b>${m.expected == null ? "—" : usd(m.expected)}</b></div>
+    </div>
+    ${m.expected == null ? `<p class="help" style="margin:8px 0 0">Enter your ${y} allotment above to see what's expected to be left.</p>`
+      : m.expected < 0 ? `<p class="cx-other" style="color:#d32f2f">⚠️ These plans run ${usd(-m.expected)} over your ${y} CME money.</p>` : ""}
+    ${m.plannedNc ? `<div class="cx-cats"><span class="cme-tag cx-nc-tag">🏥 Expected Non-CME (hospital pays) <b>${usd(m.plannedNc)}</b></span></div>` : ""}`;
+}
+function renderCxPlanCard() {
+  const y = cxYear, rows = cxPlanList(y), next = new Date().getFullYear() + 1;
+  return `<div class="card cx-card" id="cxPlanCard">
+    <h3 style="margin-top:0">📅 Expected expenses <span class="muted">${y} plan</span></h3>
+    <p class="help" style="margin:-4px 0 10px">Plan what's coming${y < next ? ` — switch the year above to <b>${next}</b> to plan next year` : ""}. These don't count as spent. Tap <b>✓ Bought</b> when you buy one and it moves into your expenses.</p>
+    <div id="cxPlanSummary">${cxPlanSummaryHtml()}</div>
+    <div class="cx-sheet">
+      <div class="cx-row cx-headrow"><span>Bought</span><span>Non-CME</span><span>Expected date</span><span>Description</span><span>Location / vendor</span><span>Category</span><span>Amount</span><span>When</span><span></span></div>
+      ${rows.map(cxPlanRow).join("") || `<p class="muted cx-empty">Nothing planned for ${y} yet.</p>`}
+    </div>
+    <button class="btn primary" data-pxadd="1" style="margin-top:10px">+ Add expected expense</button>
+  </div>`;
+}
+function cxPlanAdd() {
+  const x = { id: uid(`${cxYear}-01-01`).replace("~", "~px"), year: cxYear, date: "", desc: "", location: "", cat: "conf", amount: "", nonCme: false, createdAt: Date.now() };
+  cxPlanPut(x); cmeRerender();
+  const row = $(`.cx-row[data-pxid="${CSS.escape(x.id)}"]`);
+  if (row) { row.scrollIntoView({ block: "center", behavior: "smooth" }); row.querySelector(".cx-desc")?.focus({ preventScroll: true }); }
+}
+function cxPlanOnInput(e) {
+  const f = e.target.dataset.pxf, row = e.target.closest(".cx-row"); if (!f || !row) return false;
+  const x = { ...cxPlans()[row.dataset.pxid] }; if (!x.id) return true;
+  if (f === "nonCme") x.nonCme = e.target.checked;
+  else if (f === "amount") { x.amount = e.target.value === "" ? "" : Math.round(Number(e.target.value) * 100) / 100; if (x.amount !== "") e.target.value = x.amount.toFixed(2); }
+  else x[f] = e.target.value;
+  cxPlanPut(x);
+  row.classList.toggle("nc", !!x.nonCme);
+  row.querySelector(".cx-stat").textContent = x.date ? `Expected ${C.fmtUsDate(x.date).slice(0, 5)}` : "Date TBD";
+  const s = $("#cxPlanSummary"); if (s) s.innerHTML = cxPlanSummaryHtml();
+  return true;
+}
+function cxPlanBought(id) {
+  const p = cxPlans()[id]; if (!p) return;
+  const today = todayStr();
+  const date = today; // bought now; the date can be changed in the row if it belongs to another year's fund
+  const x = { id: uid(date).replace("~", "~cx"), date, desc: p.desc || "", location: p.location || "", cat: p.cat || "conf", amount: p.amount, nonCme: !!p.nonCme, submitted: false, createdAt: Date.now() };
+  cxPut(x); cxPlanPut({ ...p, deleted: true });
+  const was = cxYear; cxYear = Number(date.slice(0, 4)); cmeRerender();
+  if (was !== cxYear) setTimeout(() => toast(`Bought today, so it's under ${cxYear} — change the date if it belongs to ${was}`, 4000), 3300);
+  const row = $(`.cx-row[data-cxid="${CSS.escape(x.id)}"]`);
+  if (row) { row.scrollIntoView({ block: "center" }); row.classList.add("flash"); setTimeout(() => row.classList.remove("flash"), 1600); row.querySelector(".cx-date")?.focus({ preventScroll: true }); }
+  toast("Moved to expenses — check the date and amount, then submit within 7 days 🧾", 3200);
+}
+
 function updateCmeBadge() {
   const b = $("#cmeBadge"); if (!b) return;
   const p = cxPending(); b.hidden = !p.n; b.textContent = p.n > 99 ? "99+" : String(p.n);
@@ -1375,6 +1460,7 @@ function updateCmeBadge() {
 // Refresh the totals and that row's status in place, so typing / tabbing between cells never loses focus
 function cxRefresh(row) {
   const s = $("#cxSummary"); if (s) s.innerHTML = cxSummaryHtml();
+  const ps = $("#cxPlanSummary"); if (ps) ps.innerHTML = cxPlanSummaryHtml();
   if (row) {
     const x = cxExp()[row.dataset.cxid]; if (!x) return;
     const st = cxStatus(x);
@@ -2438,6 +2524,9 @@ document.addEventListener("click", (e) => {
   if (t.closest("[data-cxadd]")) { cxAdd(); return; }
   const cxd = t.closest("[data-cxdel]"); if (cxd) { const x = cxExp()[cxd.dataset.cxdel]; if (x && (!cxReal(x) || confirm(`Delete this expense${x.desc ? ` (${x.desc})` : ""}?`))) { cxPut({ ...x, deleted: true }); cmeRerender(); } return; }
   if (t.closest("[data-cxjump]")) { cxJump(); return; }
+  if (t.closest("[data-pxadd]")) { cxPlanAdd(); return; }
+  const pxb = t.closest("[data-pxbought]"); if (pxb) { cxPlanBought(pxb.dataset.pxbought); return; }
+  const pxd = t.closest("[data-pxdel]"); if (pxd) { const x = cxPlans()[pxd.dataset.pxdel]; if (x && (!(Number(x.amount) > 0 || x.desc) || confirm(`Delete this planned expense${x.desc ? ` (${x.desc})` : ""}?`))) { cxPlanPut({ ...x, deleted: true }); cmeRerender(); } return; }
   const ce = t.closest("[data-cmeedit]"); if (ce) { openCmeSheet(ce.dataset.cmeedit); return; }
   const otm = t.closest("[data-onetime]"); if (otm) { openOneTimeSheet(otm.dataset.onetime); return; }
   const rg = t.closest("[data-rgroup]"); if (rg) { rep.group = rg.dataset.rgroup; if ((rep.group === "day" || rep.group === "week") && rep.year === "all") rep.year = String(new Date().getFullYear()); render(); return; }
@@ -2462,7 +2551,7 @@ document.addEventListener("change", (e) => {
   if (e.target.id === "cmeCerts") { cmeCfgSet({ certs: Number(e.target.value) }); render(); return; }
   if (e.target.id === "cxYear") { cxYear = Number(e.target.value); cmeRerender(); return; }
   if (e.target.id === "cxBudget") { const v = e.target.value; cxBudgets()[String(cxYear)] = { amount: v === "" ? null : Math.round(Number(v) * 100) / 100, updatedAt: Date.now() }; changed(); cxRefresh(); return; }
-  if (e.target.closest?.(".cx-row") && cxOnInput(e)) return;
+  if (e.target.closest?.(".cx-row") && (e.target.dataset.pxf ? cxPlanOnInput(e) : cxOnInput(e))) return;
   if (ui.page === "settings") onSettingsChange(e);
 });
 // hold a counter to subtract one
