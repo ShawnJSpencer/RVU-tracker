@@ -576,8 +576,8 @@ html.privacy th.money { text-shadow: 0 0 8px var(--ink-soft); }
 .damage:not(.full) canvas { mix-blend-mode: multiply; } /* tints the screen red like a wound, rather than pink paint */
 .damage canvas { position: absolute; inset: -2%; width: 104%; height: 104%; animation: heartbeat var(--dp) ease-in-out infinite; transform-origin: 50% 50%; }
 .damage.full {
-  -webkit-mask-image: radial-gradient(circle 120px at var(--mx) var(--my), rgb(0 0 0 / .16) 0, rgb(0 0 0 / .3) 45%, #000 100%);
-          mask-image: radial-gradient(circle 120px at var(--mx) var(--my), rgb(0 0 0 / .16) 0, rgb(0 0 0 / .3) 45%, #000 100%); }
+  -webkit-mask-image: radial-gradient(circle 240px at var(--mx) var(--my), rgb(0 0 0 / .16) 0, rgb(0 0 0 / .3) 45%, #000 100%);
+          mask-image: radial-gradient(circle 240px at var(--mx) var(--my), rgb(0 0 0 / .16) 0, rgb(0 0 0 / .3) 45%, #000 100%); }
 .damage.full canvas { animation-name: heartbeatFull; }
 @keyframes heartbeatFull { 0% { transform: scale(1.012) } 12% { transform: scale(1) } 36% { transform: scale(1.004) } 70%, 100% { transform: scale(1.012) } }
 /* at full coverage the pulse is a darker throb over solid red */
