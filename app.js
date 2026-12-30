@@ -2455,7 +2455,7 @@ function pomoUi() {
   if (pomo.running) {
     const left = pomoLeft();
     pill.hidden = false; pill.textContent = `🍅 ${Math.floor(left / 60)}:${String(left % 60).padStart(2, "0")}`;
-    fab.classList.add("running");
+    fab.classList.add("running"); fab.dataset.left = pill.textContent.replace("🍅 ", "");
     if (left <= 0) pomoFinish();
   } else { pill.hidden = true; fab.classList.remove("running"); }
 }
